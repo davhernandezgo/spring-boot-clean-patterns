@@ -1,0 +1,92 @@
+package com.davhernandezgo.cleanpatterns.domain.model;
+
+import com.davhernandezgo.cleanpatterns.domain.event.DomainEvent;
+import com.davhernandezgo.cleanpatterns.domain.event.OrderCreatedEvent;
+import com.davhernandezgo.cleanpatterns.domain.exception.DomainException;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Order Aggregate Root.
+ * Pure business logic with zero framework dependencies.
+ */
+public class Order {
+    private final OrderId id;
+    private final String customerId;
+    private OrderStatus status;
+    private final List<OrderItem> items;
+    private Money totalAmount;
+    private final Instant createdAt;
+    private Instant updatedAt;
+
+    private final List<DomainEvent> domainEvents = new ArrayList<>();
+
+    public Order(OrderId id, String customerId, List<OrderItem> items, String currency) {
+        this.id = Objects.requireNonNull(id, "OrderId is required");
+        this.customerId = Objects.requireNonNull(customerId, "CustomerId is required");
+        if (items == null || items.isEmpty()) {
+            throw new DomainException("An order must contain at least one item");
+        }
+        this.items = new ArrayList<>(items);
+        this.status = OrderStatus.PENDING;
+        this.createdAt = Instant.now();
+        this.updatedAt = Instant.now();
+        this.totalAmount = calculateTotal(currency);
+
+        // Record Domain Event
+        recordEvent(new OrderCreatedEvent(id.value(), customerId, totalAmount.amount(), totalAmount.currency()));
+    }
+
+    // Reconstitution constructor for persistence adapter
+    public Order(OrderId id, String customerId, OrderStatus status, List<OrderItem> items, Money totalAmount, Instant createdAt, Instant updatedAt) {
+        this.id = id;
+        this.customerId = customerId;
+        this.status = status;
+        this.items = new ArrayList<>(items);
+        this.totalAmount = totalAmount;
+        this.createdAt = createdAt;
+        this.updatedAt = updatedAt;
+    }
+
+    private Money calculateTotal(String currency) {
+        Money total = Money.zero(currency);
+        for (OrderItem item : items) {
+            total = total.add(item.calculateSubtotal());
+        }
+        return total;
+    }
+
+    public void markAsPaid() {
+        this.status.validateTransitionTo(OrderStatus.PAID);
+        this.status = OrderStatus.PAID;
+        this.updatedAt = Instant.now();
+    }
+
+    public void cancel() {
+        this.status.validateTransitionTo(OrderStatus.CANCELLED);
+        this.status = OrderStatus.CANCELLED;
+        this.updatedAt = Instant.now();
+    }
+
+    protected void recordEvent(DomainEvent event) {
+        domainEvents.add(event);
+    }
+
+    public List<DomainEvent> pullDomainEvents() {
+        List<DomainEvent> events = new ArrayList<>(this.domainEvents);
+        this.domainEvents.clear();
+        return events;
+    }
+
+    public OrderId getId() { return id; }
+    public String getCustomerId() { return customerId; }
+    public OrderStatus getStatus() { return status; }
+    public List<OrderItem> getItems() { return Collections.unmodifiableList(items); }
+    public Money getTotalAmount() { return totalAmount; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+}
