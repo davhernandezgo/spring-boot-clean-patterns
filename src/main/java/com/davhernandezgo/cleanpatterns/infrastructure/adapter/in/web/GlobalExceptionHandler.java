@@ -1,6 +1,7 @@
 package com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web;
 
 import com.davhernandezgo.cleanpatterns.domain.exception.DomainException;
+import com.davhernandezgo.cleanpatterns.domain.exception.OrderNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.validation.FieldError;
@@ -14,6 +15,14 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(OrderNotFoundException.class)
+    public ProblemDetail handleOrderNotFound(OrderNotFoundException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+        problem.setTitle("Order Not Found");
+        problem.setType(URI.create("https://api.davhernandezgo.com/errors/order-not-found"));
+        return problem;
+    }
 
     @ExceptionHandler(DomainException.class)
     public ProblemDetail handleDomainException(DomainException ex) {

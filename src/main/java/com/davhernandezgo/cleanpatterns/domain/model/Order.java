@@ -1,7 +1,9 @@
 package com.davhernandezgo.cleanpatterns.domain.model;
 
 import com.davhernandezgo.cleanpatterns.domain.event.DomainEvent;
+import com.davhernandezgo.cleanpatterns.domain.event.OrderCancelledEvent;
 import com.davhernandezgo.cleanpatterns.domain.event.OrderCreatedEvent;
+import com.davhernandezgo.cleanpatterns.domain.event.OrderPaidEvent;
 import com.davhernandezgo.cleanpatterns.domain.exception.DomainException;
 
 import java.time.Instant;
@@ -61,15 +63,27 @@ public class Order {
     }
 
     public void markAsPaid() {
+        markAsPaid("DEFAULT");
+    }
+
+    public void markAsPaid(String paymentProvider) {
         this.status.validateTransitionTo(OrderStatus.PAID);
+        String provider = (paymentProvider == null || paymentProvider.isBlank()) ? "DEFAULT" : paymentProvider.trim().toUpperCase();
         this.status = OrderStatus.PAID;
         this.updatedAt = Instant.now();
+        recordEvent(new OrderPaidEvent(id.value(), customerId, totalAmount.amount(), totalAmount.currency(), provider));
     }
 
     public void cancel() {
+        cancel("Customer requested cancellation");
+    }
+
+    public void cancel(String reason) {
         this.status.validateTransitionTo(OrderStatus.CANCELLED);
+        String effectiveReason = (reason == null || reason.isBlank()) ? "Customer requested cancellation" : reason.trim();
         this.status = OrderStatus.CANCELLED;
         this.updatedAt = Instant.now();
+        recordEvent(new OrderCancelledEvent(id.value(), customerId, effectiveReason));
     }
 
     protected void recordEvent(DomainEvent event) {

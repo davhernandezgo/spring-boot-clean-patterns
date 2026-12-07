@@ -1,12 +1,19 @@
 package com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web;
 
+import com.davhernandezgo.cleanpatterns.application.port.in.CancelOrderUseCase;
+import com.davhernandezgo.cleanpatterns.application.port.in.CancelOrderUseCase.CancelOrderCommand;
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase.CreateOrderCommand;
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase.CreateOrderItemCommand;
 import com.davhernandezgo.cleanpatterns.application.port.in.GetOrderQuery;
+import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase;
+import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase.PayOrderCommand;
+import com.davhernandezgo.cleanpatterns.domain.model.Order;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderId;
+import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.CancelOrderRequest;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.CreateOrderRequest;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.OrderResponse;
+import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.PayOrderRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -24,10 +31,17 @@ public class OrderController {
 
     private final CreateOrderUseCase createOrderUseCase;
     private final GetOrderQuery getOrderQuery;
+    private final PayOrderUseCase payOrderUseCase;
+    private final CancelOrderUseCase cancelOrderUseCase;
 
-    public OrderController(CreateOrderUseCase createOrderUseCase, GetOrderQuery getOrderQuery) {
+    public OrderController(CreateOrderUseCase createOrderUseCase,
+                           GetOrderQuery getOrderQuery,
+                           PayOrderUseCase payOrderUseCase,
+                           CancelOrderUseCase cancelOrderUseCase) {
         this.createOrderUseCase = createOrderUseCase;
         this.getOrderQuery = getOrderQuery;
+        this.payOrderUseCase = payOrderUseCase;
+        this.cancelOrderUseCase = cancelOrderUseCase;
     }
 
     @PostMapping
@@ -65,5 +79,25 @@ public class OrderController {
             .map(OrderResponse::fromDomain)
             .map(ResponseEntity::ok)
             .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @PostMapping("/{id}/pay")
+    @Operation(summary = "Pay an Order", description = "Authorizes payment via strategy adapter and records OrderPaidEvent in outbox")
+    public ResponseEntity<OrderResponse> payOrder(
+            @PathVariable("id") String id,
+            @RequestBody(required = false) PayOrderRequest request) {
+        String provider = request != null ? request.paymentProvider() : null;
+        Order paid = payOrderUseCase.payOrder(new PayOrderCommand(OrderId.of(id), provider));
+        return ResponseEntity.ok(OrderResponse.fromDomain(paid));
+    }
+
+    @PostMapping("/{id}/cancel")
+    @Operation(summary = "Cancel an Order", description = "Cancels an eligible order and records OrderCancelledEvent in outbox")
+    public ResponseEntity<OrderResponse> cancelOrder(
+            @PathVariable("id") String id,
+            @RequestBody(required = false) CancelOrderRequest request) {
+        String reason = request != null ? request.reason() : null;
+        Order cancelled = cancelOrderUseCase.cancelOrder(new CancelOrderCommand(OrderId.of(id), reason));
+        return ResponseEntity.ok(OrderResponse.fromDomain(cancelled));
     }
 }

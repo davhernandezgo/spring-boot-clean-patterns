@@ -1,13 +1,23 @@
 package com.davhernandezgo.cleanpatterns.application;
 
+import com.davhernandezgo.cleanpatterns.application.port.in.CancelOrderUseCase.CancelOrderCommand;
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase.CreateOrderCommand;
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase.CreateOrderItemCommand;
+import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase.PayOrderCommand;
 import com.davhernandezgo.cleanpatterns.application.port.out.OrderRepositoryPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.OutboxRepositoryPort;
+import com.davhernandezgo.cleanpatterns.application.port.out.PaymentGatewayPort;
 import com.davhernandezgo.cleanpatterns.application.service.OrderApplicationService;
 import com.davhernandezgo.cleanpatterns.domain.event.DomainEvent;
+import com.davhernandezgo.cleanpatterns.domain.event.OrderCancelledEvent;
+import com.davhernandezgo.cleanpatterns.domain.event.OrderPaidEvent;
+import com.davhernandezgo.cleanpatterns.domain.exception.DomainException;
+import com.davhernandezgo.cleanpatterns.domain.exception.OrderNotFoundException;
+import com.davhernandezgo.cleanpatterns.domain.model.Money;
 import com.davhernandezgo.cleanpatterns.domain.model.Order;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderId;
+import com.davhernandezgo.cleanpatterns.domain.model.OrderItem;
+import com.davhernandezgo.cleanpatterns.domain.model.OrderStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,11 +43,14 @@ class OrderApplicationServiceTest {
     @Mock
     private OutboxRepositoryPort outboxRepository;
 
+    @Mock
+    private PaymentGatewayPort paymentGateway;
+
     private OrderApplicationService service;
 
     @BeforeEach
     void setUp() {
-        service = new OrderApplicationService(orderRepository, outboxRepository);
+        service = new OrderApplicationService(orderRepository, outboxRepository, paymentGateway);
     }
 
     @Test
@@ -65,5 +79,88 @@ class OrderApplicationServiceTest {
         DomainEvent savedEvent = eventCaptor.getValue();
         assertEquals("ORDER", savedEvent.aggregateType());
         assertEquals(orderId.value(), savedEvent.aggregateId());
+    }
+
+    @Test
+    @DisplayName("Should charge payment gateway, mark order PAID, and record OrderPaidEvent in outbox")
+    void shouldPayOrderAndPersistOutboxEvent() {
+        OrderId orderId = OrderId.generate();
+        Order order = new Order(
+            orderId,
+            "CUST-201",
+            List.of(new OrderItem(null, "PROD-1", "Gateway License", Money.of(250.00, "USD"), 1)),
+            "USD"
+        );
+        order.pullDomainEvents();
+
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(paymentGateway.charge(orderId, order.getTotalAmount(), "PAYPAL")).thenReturn(true);
+        when(orderRepository.save(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Order paid = service.payOrder(new PayOrderCommand(orderId, "PAYPAL"));
+
+        assertEquals(OrderStatus.PAID, paid.getStatus());
+        verify(paymentGateway).charge(orderId, order.getTotalAmount(), "PAYPAL");
+
+        ArgumentCaptor<DomainEvent> eventCaptor = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(outboxRepository).save(eventCaptor.capture());
+        OrderPaidEvent paidEvent = assertInstanceOf(OrderPaidEvent.class, eventCaptor.getValue());
+        assertEquals("PAYPAL", paidEvent.paymentProvider());
+        assertEquals(orderId.value(), paidEvent.aggregateId());
+    }
+
+    @Test
+    @DisplayName("Should throw DomainException and avoid saving when payment gateway declines")
+    void shouldRejectWhenPaymentDeclined() {
+        OrderId orderId = OrderId.generate();
+        Order order = new Order(
+            orderId,
+            "CUST-202",
+            List.of(new OrderItem(null, "PROD-2", "Node", Money.of(50.00, "USD"), 1)),
+            "USD"
+        );
+        order.pullDomainEvents();
+
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(paymentGateway.charge(orderId, order.getTotalAmount(), "STRIPE")).thenReturn(false);
+
+        assertThrows(DomainException.class, () -> service.payOrder(new PayOrderCommand(orderId, "STRIPE")));
+        assertEquals(OrderStatus.PENDING, order.getStatus());
+        verify(orderRepository, never()).save(any());
+        verify(outboxRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should cancel order and persist OrderCancelledEvent in outbox")
+    void shouldCancelOrderAndPersistOutboxEvent() {
+        OrderId orderId = OrderId.generate();
+        Order order = new Order(
+            orderId,
+            "CUST-203",
+            List.of(new OrderItem(null, "PROD-3", "Sensor", Money.of(25.00, "USD"), 2)),
+            "USD"
+        );
+        order.pullDomainEvents();
+
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Order cancelled = service.cancelOrder(new CancelOrderCommand(orderId, "Duplicate order"));
+
+        assertEquals(OrderStatus.CANCELLED, cancelled.getStatus());
+        ArgumentCaptor<DomainEvent> eventCaptor = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(outboxRepository).save(eventCaptor.capture());
+        OrderCancelledEvent cancelledEvent = assertInstanceOf(OrderCancelledEvent.class, eventCaptor.getValue());
+        assertEquals("Duplicate order", cancelledEvent.reason());
+    }
+
+    @Test
+    @DisplayName("Should throw OrderNotFoundException when paying unknown order")
+    void shouldThrowWhenOrderNotFound() {
+        OrderId missingId = OrderId.generate();
+        when(orderRepository.findById(missingId)).thenReturn(Optional.empty());
+
+        assertThrows(OrderNotFoundException.class, () -> service.payOrder(new PayOrderCommand(missingId, "STRIPE")));
+        verifyNoInteractions(paymentGateway);
     }
 }

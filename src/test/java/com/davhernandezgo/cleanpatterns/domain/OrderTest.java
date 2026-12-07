@@ -1,7 +1,9 @@
 package com.davhernandezgo.cleanpatterns.domain;
 
 import com.davhernandezgo.cleanpatterns.domain.event.DomainEvent;
+import com.davhernandezgo.cleanpatterns.domain.event.OrderCancelledEvent;
 import com.davhernandezgo.cleanpatterns.domain.event.OrderCreatedEvent;
+import com.davhernandezgo.cleanpatterns.domain.event.OrderPaidEvent;
 import com.davhernandezgo.cleanpatterns.domain.exception.DomainException;
 import com.davhernandezgo.cleanpatterns.domain.model.*;
 import org.junit.jupiter.api.DisplayName;
@@ -41,7 +43,7 @@ class OrderTest {
     }
 
     @Test
-    @DisplayName("Should enforce state transitions correctly")
+    @DisplayName("Should enforce state transitions and emit OrderPaidEvent and OrderCancelledEvent")
     void shouldEnforceStateTransitions() {
         Order order = new Order(
             OrderId.generate(),
@@ -49,19 +51,29 @@ class OrderTest {
             List.of(new OrderItem(null, "P1", "Widget", Money.of(10.0, "USD"), 1)),
             "USD"
         );
+        order.pullDomainEvents(); // clear OrderCreatedEvent
 
         assertEquals(OrderStatus.PENDING, order.getStatus());
 
         // PENDING -> PAID (Allowed)
-        order.markAsPaid();
+        order.markAsPaid("stripe");
         assertEquals(OrderStatus.PAID, order.getStatus());
+        List<DomainEvent> paidEvents = order.pullDomainEvents();
+        assertEquals(1, paidEvents.size());
+        assertInstanceOf(OrderPaidEvent.class, paidEvents.getFirst());
+        assertEquals("STRIPE", ((OrderPaidEvent) paidEvents.getFirst()).paymentProvider());
 
         // PAID -> CANCELLED (Allowed)
-        order.cancel();
+        order.cancel("Out of stock");
         assertEquals(OrderStatus.CANCELLED, order.getStatus());
+        List<DomainEvent> cancelEvents = order.pullDomainEvents();
+        assertEquals(1, cancelEvents.size());
+        assertInstanceOf(OrderCancelledEvent.class, cancelEvents.getFirst());
+        assertEquals("Out of stock", ((OrderCancelledEvent) cancelEvents.getFirst()).reason());
 
         // CANCELLED -> PAID (Illegal transition)
         assertThrows(DomainException.class, order::markAsPaid);
+        assertThrows(DomainException.class, () -> order.cancel("retry"));
     }
 
     @Test
