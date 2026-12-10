@@ -4,6 +4,7 @@ import com.davhernandezgo.cleanpatterns.application.port.in.CancelOrderUseCase.C
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase.CreateOrderCommand;
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase.CreateOrderItemCommand;
 import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase.PayOrderCommand;
+import com.davhernandezgo.cleanpatterns.application.port.in.ShipOrderUseCase.ShipOrderCommand;
 import com.davhernandezgo.cleanpatterns.application.port.out.OrderRepositoryPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.OutboxRepositoryPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.PaymentGatewayPort;
@@ -11,6 +12,7 @@ import com.davhernandezgo.cleanpatterns.application.service.OrderApplicationServ
 import com.davhernandezgo.cleanpatterns.domain.event.DomainEvent;
 import com.davhernandezgo.cleanpatterns.domain.event.OrderCancelledEvent;
 import com.davhernandezgo.cleanpatterns.domain.event.OrderPaidEvent;
+import com.davhernandezgo.cleanpatterns.domain.event.OrderShippedEvent;
 import com.davhernandezgo.cleanpatterns.domain.exception.DomainException;
 import com.davhernandezgo.cleanpatterns.domain.exception.OrderNotFoundException;
 import com.davhernandezgo.cleanpatterns.domain.model.Money;
@@ -162,5 +164,31 @@ class OrderApplicationServiceTest {
 
         assertThrows(OrderNotFoundException.class, () -> service.payOrder(new PayOrderCommand(missingId, "STRIPE")));
         verifyNoInteractions(paymentGateway);
+    }
+
+    @Test
+    @DisplayName("Should ship paid order and persist OrderShippedEvent in outbox")
+    void shouldShipPaidOrderAndPersistOutboxEvent() {
+        OrderId orderId = OrderId.generate();
+        Order order = new Order(
+            orderId,
+            "CUST-204",
+            List.of(new OrderItem(null, "PROD-4", "Switch", Money.of(199.00, "USD"), 1)),
+            "USD"
+        );
+        order.markAsPaid("STRIPE");
+        order.pullDomainEvents();
+
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Order shipped = service.shipOrder(new ShipOrderCommand(orderId, "FEDEX", "FDX-7744"));
+
+        assertEquals(OrderStatus.SHIPPED, shipped.getStatus());
+        ArgumentCaptor<DomainEvent> eventCaptor = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(outboxRepository).save(eventCaptor.capture());
+        OrderShippedEvent shippedEvent = assertInstanceOf(OrderShippedEvent.class, eventCaptor.getValue());
+        assertEquals("FEDEX", shippedEvent.carrier());
+        assertEquals("FDX-7744", shippedEvent.trackingNumber());
     }
 }

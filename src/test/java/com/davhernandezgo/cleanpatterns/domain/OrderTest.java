@@ -4,6 +4,7 @@ import com.davhernandezgo.cleanpatterns.domain.event.DomainEvent;
 import com.davhernandezgo.cleanpatterns.domain.event.OrderCancelledEvent;
 import com.davhernandezgo.cleanpatterns.domain.event.OrderCreatedEvent;
 import com.davhernandezgo.cleanpatterns.domain.event.OrderPaidEvent;
+import com.davhernandezgo.cleanpatterns.domain.event.OrderShippedEvent;
 import com.davhernandezgo.cleanpatterns.domain.exception.DomainException;
 import com.davhernandezgo.cleanpatterns.domain.model.*;
 import org.junit.jupiter.api.DisplayName;
@@ -82,5 +83,38 @@ class OrderTest {
         assertThrows(DomainException.class, () ->
             new Order(OrderId.generate(), "CUST-1", List.of(), "USD")
         );
+    }
+
+    @Test
+    @DisplayName("Should ship paid order, emit OrderShippedEvent, and reject terminal transitions")
+    void shouldShipPaidOrderAndEmitEvent() {
+        Order order = new Order(
+            OrderId.generate(),
+            "CUST-102",
+            List.of(new OrderItem(null, "P2", "Router", Money.of(90.0, "USD"), 1)),
+            "USD"
+        );
+        order.pullDomainEvents();
+
+        // PENDING -> SHIPPED is illegal
+        assertThrows(DomainException.class, () -> order.ship("DHL", "TRK-1"));
+
+        order.markAsPaid("PAYPAL");
+        order.pullDomainEvents();
+
+        assertThrows(DomainException.class, () -> order.ship(" ", "TRK-1"));
+        assertThrows(DomainException.class, () -> order.ship("DHL", ""));
+
+        order.ship("dhl", "TRK-9981");
+        assertEquals(OrderStatus.SHIPPED, order.getStatus());
+
+        List<DomainEvent> shippedEvents = order.pullDomainEvents();
+        assertEquals(1, shippedEvents.size());
+        OrderShippedEvent event = assertInstanceOf(OrderShippedEvent.class, shippedEvents.getFirst());
+        assertEquals("DHL", event.carrier());
+        assertEquals("TRK-9981", event.trackingNumber());
+
+        // SHIPPED is terminal
+        assertThrows(DomainException.class, () -> order.cancel("Too late"));
     }
 }

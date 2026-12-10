@@ -26,6 +26,15 @@ public class OutboxJpaEntity {
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 
+    @Column(name = "retry_count", nullable = false)
+    private int retryCount;
+
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
+    @Column(name = "last_error", columnDefinition = "TEXT")
+    private String lastError;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -41,12 +50,40 @@ public class OutboxJpaEntity {
         this.eventType = eventType;
         this.payload = payload;
         this.status = status;
+        this.retryCount = 0;
         this.createdAt = createdAt;
     }
 
     public void markAsProcessed() {
+        markAsProcessed(Instant.now());
+    }
+
+    public void markAsProcessed(Instant processedAt) {
         this.status = "PROCESSED";
-        this.processedAt = Instant.now();
+        this.processedAt = processedAt;
+        this.nextAttemptAt = null;
+        this.lastError = null;
+    }
+
+    public void scheduleRetry(String errorMessage, Instant nextAttemptAt) {
+        this.retryCount++;
+        this.nextAttemptAt = nextAttemptAt;
+        this.lastError = truncateError(errorMessage);
+    }
+
+    public void moveToDeadLetter(String errorMessage, Instant deadLetteredAt) {
+        this.retryCount++;
+        this.status = "DEAD_LETTER";
+        this.nextAttemptAt = null;
+        this.processedAt = deadLetteredAt;
+        this.lastError = truncateError(errorMessage);
+    }
+
+    private static String truncateError(String errorMessage) {
+        if (errorMessage == null || errorMessage.isBlank()) {
+            return "Unknown publishing error";
+        }
+        return errorMessage.length() > 1000 ? errorMessage.substring(0, 1000) : errorMessage;
     }
 
     public String getId() { return id; }
@@ -55,6 +92,9 @@ public class OutboxJpaEntity {
     public String getEventType() { return eventType; }
     public String getPayload() { return payload; }
     public String getStatus() { return status; }
+    public int getRetryCount() { return retryCount; }
+    public Instant getNextAttemptAt() { return nextAttemptAt; }
+    public String getLastError() { return lastError; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getProcessedAt() { return processedAt; }
 }

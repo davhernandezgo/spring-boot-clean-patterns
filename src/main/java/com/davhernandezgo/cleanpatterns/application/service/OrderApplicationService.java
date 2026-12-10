@@ -4,6 +4,7 @@ import com.davhernandezgo.cleanpatterns.application.port.in.CancelOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.in.GetOrderQuery;
 import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase;
+import com.davhernandezgo.cleanpatterns.application.port.in.ShipOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.out.OrderRepositoryPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.OutboxRepositoryPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.PaymentGatewayPort;
@@ -22,7 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Service
-public class OrderApplicationService implements CreateOrderUseCase, GetOrderQuery, PayOrderUseCase, CancelOrderUseCase {
+public class OrderApplicationService implements CreateOrderUseCase, GetOrderQuery, PayOrderUseCase, CancelOrderUseCase, ShipOrderUseCase {
 
     private final OrderRepositoryPort orderRepository;
     private final OutboxRepositoryPort outboxRepository;
@@ -93,6 +94,18 @@ public class OrderApplicationService implements CreateOrderUseCase, GetOrderQuer
             .orElseThrow(() -> new OrderNotFoundException(command.orderId()));
 
         order.cancel(command.reason());
+        Order saved = orderRepository.save(order);
+        persistOutboxEvents(order);
+        return saved;
+    }
+
+    @Override
+    @Transactional
+    public Order shipOrder(ShipOrderCommand command) {
+        Order order = orderRepository.findById(command.orderId())
+            .orElseThrow(() -> new OrderNotFoundException(command.orderId()));
+
+        order.ship(command.carrier(), command.trackingNumber());
         Order saved = orderRepository.save(order);
         persistOutboxEvents(order);
         return saved;

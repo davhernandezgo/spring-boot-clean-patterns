@@ -8,12 +8,15 @@ import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase.C
 import com.davhernandezgo.cleanpatterns.application.port.in.GetOrderQuery;
 import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase.PayOrderCommand;
+import com.davhernandezgo.cleanpatterns.application.port.in.ShipOrderUseCase;
+import com.davhernandezgo.cleanpatterns.application.port.in.ShipOrderUseCase.ShipOrderCommand;
 import com.davhernandezgo.cleanpatterns.domain.model.Order;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderId;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.CancelOrderRequest;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.CreateOrderRequest;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.OrderResponse;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.PayOrderRequest;
+import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.ShipOrderRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -33,15 +36,18 @@ public class OrderController {
     private final GetOrderQuery getOrderQuery;
     private final PayOrderUseCase payOrderUseCase;
     private final CancelOrderUseCase cancelOrderUseCase;
+    private final ShipOrderUseCase shipOrderUseCase;
 
     public OrderController(CreateOrderUseCase createOrderUseCase,
                            GetOrderQuery getOrderQuery,
                            PayOrderUseCase payOrderUseCase,
-                           CancelOrderUseCase cancelOrderUseCase) {
+                           CancelOrderUseCase cancelOrderUseCase,
+                           ShipOrderUseCase shipOrderUseCase) {
         this.createOrderUseCase = createOrderUseCase;
         this.getOrderQuery = getOrderQuery;
         this.payOrderUseCase = payOrderUseCase;
         this.cancelOrderUseCase = cancelOrderUseCase;
+        this.shipOrderUseCase = shipOrderUseCase;
     }
 
     @PostMapping
@@ -99,5 +105,14 @@ public class OrderController {
         String reason = request != null ? request.reason() : null;
         Order cancelled = cancelOrderUseCase.cancelOrder(new CancelOrderCommand(OrderId.of(id), reason));
         return ResponseEntity.ok(OrderResponse.fromDomain(cancelled));
+    }
+
+    @PostMapping("/{id}/ship")
+    @Operation(summary = "Ship a paid Order", description = "Dispatches a paid order via carrier and records OrderShippedEvent in outbox")
+    public ResponseEntity<OrderResponse> shipOrder(
+            @PathVariable("id") String id,
+            @Valid @RequestBody ShipOrderRequest request) {
+        Order shipped = shipOrderUseCase.shipOrder(new ShipOrderCommand(OrderId.of(id), request.carrier(), request.trackingNumber()));
+        return ResponseEntity.ok(OrderResponse.fromDomain(shipped));
     }
 }

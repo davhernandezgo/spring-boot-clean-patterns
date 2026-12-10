@@ -4,6 +4,7 @@ import com.davhernandezgo.cleanpatterns.domain.event.DomainEvent;
 import com.davhernandezgo.cleanpatterns.domain.event.OrderCancelledEvent;
 import com.davhernandezgo.cleanpatterns.domain.event.OrderCreatedEvent;
 import com.davhernandezgo.cleanpatterns.domain.event.OrderPaidEvent;
+import com.davhernandezgo.cleanpatterns.domain.event.OrderShippedEvent;
 import com.davhernandezgo.cleanpatterns.domain.exception.DomainException;
 
 import java.time.Instant;
@@ -84,6 +85,19 @@ public class Order {
         this.status = OrderStatus.CANCELLED;
         this.updatedAt = Instant.now();
         recordEvent(new OrderCancelledEvent(id.value(), customerId, effectiveReason));
+    }
+
+    public void ship(String carrier, String trackingNumber) {
+        this.status.validateTransitionTo(OrderStatus.SHIPPED);
+        if (carrier == null || carrier.isBlank()) {
+            throw new DomainException("Shipping carrier is required");
+        }
+        if (trackingNumber == null || trackingNumber.isBlank()) {
+            throw new DomainException("Tracking number is required");
+        }
+        this.status = OrderStatus.SHIPPED;
+        this.updatedAt = Instant.now();
+        recordEvent(new OrderShippedEvent(id.value(), customerId, carrier.trim().toUpperCase(), trackingNumber.trim()));
     }
 
     protected void recordEvent(DomainEvent event) {

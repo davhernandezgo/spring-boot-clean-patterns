@@ -125,8 +125,8 @@ sequenceDiagram
 | Pattern | Location | Purpose & Implementation |
 | :--- | :--- | :--- |
 | **Hexagonal (Ports & Adapters)** | `domain`, `application`, `infrastructure` | Strict separation of concerns. Domain contains zero framework dependencies. |
-| **Transactional Outbox** | `application.service`, `infrastructure.adapter.out.messaging` | Solves dual-write problems in distributed microservices by persisting domain events (`OrderCreatedEvent`, `OrderPaidEvent`, `OrderCancelledEvent`) to an outbox table in the same DB transaction. |
-| **CQRS Separation** | `application.port.in` | Explicit separation between write use cases (`CreateOrderUseCase`, `PayOrderUseCase`, `CancelOrderUseCase`) and read-only queries (`GetOrderQuery`). |
+| **Transactional Outbox** | `application.service`, `infrastructure.adapter.out.messaging` | Solves dual-write problems in distributed microservices by persisting domain events (`OrderCreatedEvent`, `OrderPaidEvent`, `OrderCancelledEvent`, `OrderShippedEvent`) in the same DB transaction, dispatching via `EventPublisherPort` with exponential backoff retries and Dead-Letter Queue (`DEAD_LETTER`) isolation. |
+| **CQRS Separation** | `application.port.in` | Explicit separation between write use cases (`CreateOrderUseCase`, `PayOrderUseCase`, `CancelOrderUseCase`, `ShipOrderUseCase`) and read-only queries (`GetOrderQuery`). |
 | **Domain-Driven Design (DDD)** | `domain.model.Order` | Aggregate Root guarding business invariants, calculating totals, enforcing state machines, and generating domain events. |
 | **Strategy & Factory** | `infrastructure.adapter.out.payment` | Dynamic multi-provider payment engine (`STRIPE`, `PAYPAL`) with `PaymentStrategy` interface and case-insensitive runtime routing. |
 | **Value Objects** | `domain.model.OrderId`, `Money` | Immutable Java 21 Records with self-contained validation and zero primitive obsession. |
