@@ -79,6 +79,17 @@ public class OutboxJpaEntity {
         this.lastError = truncateError(errorMessage);
     }
 
+    public void resetForReplay(Instant requeuedAt) {
+        if (!"DEAD_LETTER".equals(this.status)) {
+            throw new IllegalStateException("Only DEAD_LETTER outbox events can be replayed; current status: " + this.status);
+        }
+        this.status = "PENDING";
+        this.retryCount = 0;
+        this.nextAttemptAt = requeuedAt;
+        this.processedAt = null;
+        this.lastError = null;
+    }
+
     private static String truncateError(String errorMessage) {
         if (errorMessage == null || errorMessage.isBlank()) {
             return "Unknown publishing error";

@@ -32,12 +32,20 @@ public class OrderJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<OrderItemJpaEntity> items = new ArrayList<>();
 
     public OrderJpaEntity() {}
 
     public OrderJpaEntity(String id, String customerId, String status, BigDecimal totalAmount, String currency, Instant createdAt, Instant updatedAt) {
+        this(id, customerId, status, totalAmount, currency, createdAt, updatedAt, null);
+    }
+
+    public OrderJpaEntity(String id, String customerId, String status, BigDecimal totalAmount, String currency, Instant createdAt, Instant updatedAt, Long version) {
         this.id = id;
         this.customerId = customerId;
         this.status = status;
@@ -45,6 +53,7 @@ public class OrderJpaEntity {
         this.currency = currency;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.version = version;
     }
 
     public void addItem(OrderItemJpaEntity item) {
@@ -59,5 +68,6 @@ public class OrderJpaEntity {
     public String getCurrency() { return currency; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public Long getVersion() { return version; }
     public List<OrderItemJpaEntity> getItems() { return items; }
 }

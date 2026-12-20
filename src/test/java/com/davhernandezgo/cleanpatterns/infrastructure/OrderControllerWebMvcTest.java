@@ -19,6 +19,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
@@ -112,5 +113,21 @@ class OrderControllerWebMvcTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(id.value()))
             .andExpect(jsonPath("$.status").value("SHIPPED"));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/orders/{id}/pay returns RFC 7807 409 Conflict on optimistic locking failure")
+    void shouldReturnConflictOnOptimisticLockingFailure() throws Exception {
+        OrderId id = OrderId.generate();
+        when(payOrderUseCase.payOrder(any()))
+            .thenThrow(new ObjectOptimisticLockingFailureException("OrderJpaEntity", id.value()));
+
+        mockMvc.perform(post("/api/v1/orders/{id}/pay", id.value())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"paymentProvider": "STRIPE"}
+                    """))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.title").value("Optimistic Locking Conflict"));
     }
 }

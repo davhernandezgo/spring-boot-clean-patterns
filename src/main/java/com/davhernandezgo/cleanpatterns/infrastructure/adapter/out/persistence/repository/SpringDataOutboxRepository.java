@@ -15,6 +15,8 @@ public interface SpringDataOutboxRepository extends JpaRepository<OutboxJpaEntit
 
     List<OutboxJpaEntity> findByStatusOrderByCreatedAtAsc(String status, Pageable pageable);
 
+    long countByStatus(String status);
+
     @Query("""
         SELECT e FROM OutboxJpaEntity e
         WHERE e.status = 'PENDING'
