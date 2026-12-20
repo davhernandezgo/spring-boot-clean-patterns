@@ -25,6 +25,7 @@ public class Order {
     private Money totalAmount;
     private final Instant createdAt;
     private Instant updatedAt;
+    private final Long version;
 
     private final List<DomainEvent> domainEvents = new ArrayList<>();
 
@@ -38,6 +39,7 @@ public class Order {
         this.status = OrderStatus.PENDING;
         this.createdAt = Instant.now();
         this.updatedAt = Instant.now();
+        this.version = null;
         this.totalAmount = calculateTotal(currency);
 
         // Record Domain Event
@@ -46,6 +48,10 @@ public class Order {
 
     // Reconstitution constructor for persistence adapter
     public Order(OrderId id, String customerId, OrderStatus status, List<OrderItem> items, Money totalAmount, Instant createdAt, Instant updatedAt) {
+        this(id, customerId, status, items, totalAmount, createdAt, updatedAt, null);
+    }
+
+    public Order(OrderId id, String customerId, OrderStatus status, List<OrderItem> items, Money totalAmount, Instant createdAt, Instant updatedAt, Long version) {
         this.id = id;
         this.customerId = customerId;
         this.status = status;
@@ -53,6 +59,7 @@ public class Order {
         this.totalAmount = totalAmount;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.version = version;
     }
 
     private Money calculateTotal(String currency) {
@@ -117,4 +124,5 @@ public class Order {
     public Money getTotalAmount() { return totalAmount; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public Long getVersion() { return version; }
 }

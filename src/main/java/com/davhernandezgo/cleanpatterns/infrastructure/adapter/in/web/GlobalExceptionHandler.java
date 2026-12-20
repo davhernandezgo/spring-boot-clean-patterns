@@ -2,8 +2,10 @@ package com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web;
 
 import com.davhernandezgo.cleanpatterns.domain.exception.DomainException;
 import com.davhernandezgo.cleanpatterns.domain.exception.OrderNotFoundException;
+import com.davhernandezgo.cleanpatterns.domain.exception.OutboxEventNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -21,6 +23,25 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
         problem.setTitle("Order Not Found");
         problem.setType(URI.create("https://api.davhernandezgo.com/errors/order-not-found"));
+        return problem;
+    }
+
+    @ExceptionHandler(OutboxEventNotFoundException.class)
+    public ProblemDetail handleOutboxNotFound(OutboxEventNotFoundException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+        problem.setTitle("Outbox Event Not Found");
+        problem.setType(URI.create("https://api.davhernandezgo.com/errors/outbox-event-not-found"));
+        return problem;
+    }
+
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ProblemDetail handleOptimisticLockConflict(ObjectOptimisticLockingFailureException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+            HttpStatus.CONFLICT,
+            "Concurrent modification detected; reload the aggregate and retry"
+        );
+        problem.setTitle("Optimistic Locking Conflict");
+        problem.setType(URI.create("https://api.davhernandezgo.com/errors/optimistic-lock-conflict"));
         return problem;
     }
 

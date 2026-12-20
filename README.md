@@ -2,7 +2,7 @@
 
 [![Java 21](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.3+-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
-[![Build Status](https://img.shields.io/badge/CI-Passing-2ea44f?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/davhernandezgo/spring-boot-clean-patterns/actions)
+[![CI](https://github.com/davhernandezgo/spring-boot-clean-patterns/actions/workflows/ci.yml/badge.svg)](https://github.com/davhernandezgo/spring-boot-clean-patterns/actions/workflows/ci.yml)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
@@ -125,7 +125,8 @@ sequenceDiagram
 | Pattern | Location | Purpose & Implementation |
 | :--- | :--- | :--- |
 | **Hexagonal (Ports & Adapters)** | `domain`, `application`, `infrastructure` | Strict separation of concerns. Domain contains zero framework dependencies. |
-| **Transactional Outbox** | `application.service`, `infrastructure.adapter.out.messaging` | Solves dual-write problems in distributed microservices by persisting domain events (`OrderCreatedEvent`, `OrderPaidEvent`, `OrderCancelledEvent`, `OrderShippedEvent`) in the same DB transaction, dispatching via `EventPublisherPort` with exponential backoff retries and Dead-Letter Queue (`DEAD_LETTER`) isolation. |
+| **Transactional Outbox & DLQ Replay** | `application.service`, `infrastructure.adapter` | Solves dual-write problems by persisting domain events in the same DB transaction, dispatching via `EventPublisherPort` with exponential backoff retries, Dead-Letter Queue (`DEAD_LETTER`) isolation, and operational DLQ inspection/replay endpoints (`/api/v1/outbox/dlq`, `/api/v1/outbox/stats`). |
+| **Optimistic Locking (`@Version`)** | `Order`, `OrderJpaEntity`, `GlobalExceptionHandler` | Prevents lost updates under concurrent state transitions (`pay` vs `cancel`) via Flyway-backed `@Version` and RFC 7807 `409 Conflict` ProblemDetail responses. |
 | **CQRS Separation** | `application.port.in` | Explicit separation between write use cases (`CreateOrderUseCase`, `PayOrderUseCase`, `CancelOrderUseCase`, `ShipOrderUseCase`) and read-only queries (`GetOrderQuery`). |
 | **Domain-Driven Design (DDD)** | `domain.model.Order` | Aggregate Root guarding business invariants, calculating totals, enforcing state machines, and generating domain events. |
 | **Strategy & Factory** | `infrastructure.adapter.out.payment` | Dynamic multi-provider payment engine (`STRIPE`, `PAYPAL`) with `PaymentStrategy` interface and case-insensitive runtime routing. |
