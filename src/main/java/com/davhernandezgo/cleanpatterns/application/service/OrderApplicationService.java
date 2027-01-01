@@ -4,7 +4,9 @@ import com.davhernandezgo.cleanpatterns.application.port.in.CancelOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.in.GetOrderQuery;
 import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase;
+import com.davhernandezgo.cleanpatterns.application.port.in.SearchOrdersQuery;
 import com.davhernandezgo.cleanpatterns.application.port.in.ShipOrderUseCase;
+import com.davhernandezgo.cleanpatterns.application.port.out.OrderMetricsPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.OrderRepositoryPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.OutboxRepositoryPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.PaymentGatewayPort;
@@ -16,6 +18,7 @@ import com.davhernandezgo.cleanpatterns.domain.model.Order;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderId;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderItem;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderStatus;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,18 +26,28 @@ import java.util.List;
 import java.util.Optional;
 
 @Service
-public class OrderApplicationService implements CreateOrderUseCase, GetOrderQuery, PayOrderUseCase, CancelOrderUseCase, ShipOrderUseCase {
+public class OrderApplicationService implements CreateOrderUseCase, GetOrderQuery, SearchOrdersQuery, PayOrderUseCase, CancelOrderUseCase, ShipOrderUseCase {
 
     private final OrderRepositoryPort orderRepository;
     private final OutboxRepositoryPort outboxRepository;
     private final PaymentGatewayPort paymentGateway;
+    private final OrderMetricsPort orderMetrics;
 
     public OrderApplicationService(OrderRepositoryPort orderRepository,
                                    OutboxRepositoryPort outboxRepository,
                                    PaymentGatewayPort paymentGateway) {
+        this(orderRepository, outboxRepository, paymentGateway, OrderMetricsPort.NOOP);
+    }
+
+    @Autowired
+    public OrderApplicationService(OrderRepositoryPort orderRepository,
+                                   OutboxRepositoryPort outboxRepository,
+                                   PaymentGatewayPort paymentGateway,
+                                   OrderMetricsPort orderMetrics) {
         this.orderRepository = orderRepository;
         this.outboxRepository = outboxRepository;
         this.paymentGateway = paymentGateway;
+        this.orderMetrics = orderMetrics != null ? orderMetrics : OrderMetricsPort.NOOP;
     }
 
     @Override
@@ -58,6 +71,7 @@ public class OrderApplicationService implements CreateOrderUseCase, GetOrderQuer
 
         // 2. Transactional Outbox: persist all domain events within the same DB transaction
         persistOutboxEvents(order);
+        orderMetrics.recordOrderCreated(command.currency());
 
         return orderId;
     }
@@ -66,6 +80,24 @@ public class OrderApplicationService implements CreateOrderUseCase, GetOrderQuer
     @Transactional(readOnly = true)
     public Optional<Order> getOrderById(OrderId orderId) {
         return orderRepository.findById(orderId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OrderPage searchOrders(SearchOrdersCriteria criteria) {
+        if (criteria == null) {
+            throw new DomainException("Search criteria must not be null");
+        }
+        if (criteria.page() < 0) {
+            throw new DomainException("Page index must be >= 0");
+        }
+        if (criteria.size() < 1 || criteria.size() > 100) {
+            throw new DomainException("Page size must be between 1 and 100");
+        }
+        String customerId = (criteria.customerId() == null || criteria.customerId().isBlank())
+            ? null
+            : criteria.customerId().trim();
+        return orderRepository.findAll(customerId, criteria.status(), criteria.page(), criteria.size());
     }
 
     @Override
@@ -84,6 +116,7 @@ public class OrderApplicationService implements CreateOrderUseCase, GetOrderQuer
         order.markAsPaid(command.paymentProvider());
         Order saved = orderRepository.save(order);
         persistOutboxEvents(order);
+        orderMetrics.recordOrderPaid(command.paymentProvider());
         return saved;
     }
 
@@ -96,6 +129,7 @@ public class OrderApplicationService implements CreateOrderUseCase, GetOrderQuer
         order.cancel(command.reason());
         Order saved = orderRepository.save(order);
         persistOutboxEvents(order);
+        orderMetrics.recordOrderCancelled();
         return saved;
     }
 
@@ -108,6 +142,7 @@ public class OrderApplicationService implements CreateOrderUseCase, GetOrderQuer
         order.ship(command.carrier(), command.trackingNumber());
         Order saved = orderRepository.save(order);
         persistOutboxEvents(order);
+        orderMetrics.recordOrderShipped(command.carrier());
         return saved;
     }
 

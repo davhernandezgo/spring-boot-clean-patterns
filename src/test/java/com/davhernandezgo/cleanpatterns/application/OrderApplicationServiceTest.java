@@ -4,7 +4,10 @@ import com.davhernandezgo.cleanpatterns.application.port.in.CancelOrderUseCase.C
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase.CreateOrderCommand;
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase.CreateOrderItemCommand;
 import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase.PayOrderCommand;
+import com.davhernandezgo.cleanpatterns.application.port.in.SearchOrdersQuery.OrderPage;
+import com.davhernandezgo.cleanpatterns.application.port.in.SearchOrdersQuery.SearchOrdersCriteria;
 import com.davhernandezgo.cleanpatterns.application.port.in.ShipOrderUseCase.ShipOrderCommand;
+import com.davhernandezgo.cleanpatterns.application.port.out.OrderMetricsPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.OrderRepositoryPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.OutboxRepositoryPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.PaymentGatewayPort;
@@ -48,11 +51,14 @@ class OrderApplicationServiceTest {
     @Mock
     private PaymentGatewayPort paymentGateway;
 
+    @Mock
+    private OrderMetricsPort orderMetrics;
+
     private OrderApplicationService service;
 
     @BeforeEach
     void setUp() {
-        service = new OrderApplicationService(orderRepository, outboxRepository, paymentGateway);
+        service = new OrderApplicationService(orderRepository, outboxRepository, paymentGateway, orderMetrics);
     }
 
     @Test
@@ -81,6 +87,22 @@ class OrderApplicationServiceTest {
         DomainEvent savedEvent = eventCaptor.getValue();
         assertEquals("ORDER", savedEvent.aggregateType());
         assertEquals(orderId.value(), savedEvent.aggregateId());
+        verify(orderMetrics).recordOrderCreated("USD");
+    }
+
+    @Test
+    @DisplayName("Should validate search pagination bounds and delegate trimmed customerId filter")
+    void shouldSearchOrdersAndValidatePagination() {
+        assertThrows(DomainException.class, () -> service.searchOrders(null));
+        assertThrows(DomainException.class, () -> service.searchOrders(new SearchOrdersCriteria("CUST-1", null, -1, 10)));
+        assertThrows(DomainException.class, () -> service.searchOrders(new SearchOrdersCriteria("CUST-1", null, 0, 101)));
+
+        OrderPage expected = new OrderPage(List.of(), 0, 20, 0L, 0);
+        when(orderRepository.findAll("CUST-1", OrderStatus.PAID, 0, 20)).thenReturn(expected);
+
+        OrderPage actual = service.searchOrders(new SearchOrdersCriteria("  CUST-1  ", OrderStatus.PAID, 0, 20));
+        assertSame(expected, actual);
+        verify(orderRepository).findAll("CUST-1", OrderStatus.PAID, 0, 20);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.davhernandezgo.cleanpatterns.infrastructure.adapter.out.persistence;
 
+import com.davhernandezgo.cleanpatterns.application.port.in.SearchOrdersQuery.OrderPage;
 import com.davhernandezgo.cleanpatterns.application.port.out.OrderRepositoryPort;
 import com.davhernandezgo.cleanpatterns.application.port.out.OutboxRepositoryPort;
 import com.davhernandezgo.cleanpatterns.domain.event.DomainEvent;
@@ -13,13 +14,22 @@ import com.davhernandezgo.cleanpatterns.infrastructure.adapter.out.persistence.r
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.out.persistence.repository.SpringDataOutboxRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Component
 public class OrderPersistenceAdapter implements OrderRepositoryPort, OutboxRepositoryPort {
@@ -50,6 +60,41 @@ public class OrderPersistenceAdapter implements OrderRepositoryPort, OutboxRepos
     @Override
     public Optional<Order> findById(OrderId id) {
         return orderRepository.findByIdWithItems(id.value()).map(this::toDomainEntity);
+    }
+
+    @Override
+    public OrderPage findAll(String customerId, OrderStatus status, int page, int size) {
+        Specification<OrderJpaEntity> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (customerId != null && !customerId.isBlank()) {
+                predicates.add(cb.equal(root.get("customerId"), customerId.trim()));
+            }
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status.name()));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+
+        PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Page<OrderJpaEntity> pageResult = orderRepository.findAll(spec, pageable);
+        if (pageResult.isEmpty()) {
+            return new OrderPage(List.of(), page, size, pageResult.getTotalElements(), pageResult.getTotalPages());
+        }
+
+        List<String> ids = pageResult.getContent().stream()
+            .map(OrderJpaEntity::getId)
+            .toList();
+
+        Map<String, OrderJpaEntity> hydratedById = orderRepository.findAllByIdInWithItems(ids).stream()
+            .collect(Collectors.toMap(OrderJpaEntity::getId, Function.identity()));
+
+        List<Order> items = ids.stream()
+            .map(hydratedById::get)
+            .filter(Objects::nonNull)
+            .map(this::toDomainEntity)
+            .toList();
+
+        return new OrderPage(items, page, size, pageResult.getTotalElements(), pageResult.getTotalPages());
     }
 
     @Override

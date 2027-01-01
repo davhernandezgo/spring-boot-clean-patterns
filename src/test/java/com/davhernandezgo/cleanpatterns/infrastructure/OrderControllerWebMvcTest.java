@@ -4,12 +4,16 @@ import com.davhernandezgo.cleanpatterns.application.port.in.CancelOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.in.GetOrderQuery;
 import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase;
+import com.davhernandezgo.cleanpatterns.application.port.in.SearchOrdersQuery;
+import com.davhernandezgo.cleanpatterns.application.port.in.SearchOrdersQuery.OrderPage;
+import com.davhernandezgo.cleanpatterns.application.port.in.SearchOrdersQuery.SearchOrdersCriteria;
 import com.davhernandezgo.cleanpatterns.application.port.in.ShipOrderUseCase;
 import com.davhernandezgo.cleanpatterns.domain.exception.OrderNotFoundException;
 import com.davhernandezgo.cleanpatterns.domain.model.Money;
 import com.davhernandezgo.cleanpatterns.domain.model.Order;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderId;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderItem;
+import com.davhernandezgo.cleanpatterns.domain.model.OrderStatus;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.GlobalExceptionHandler;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.OrderController;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +30,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -41,6 +46,9 @@ class OrderControllerWebMvcTest {
 
     @MockBean
     private GetOrderQuery getOrderQuery;
+
+    @MockBean
+    private SearchOrdersQuery searchOrdersQuery;
 
     @MockBean
     private PayOrderUseCase payOrderUseCase;
@@ -129,5 +137,39 @@ class OrderControllerWebMvcTest {
                     """))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.title").value("Optimistic Locking Conflict"));
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/orders returns paginated filtered orders")
+    void shouldSearchOrders() throws Exception {
+        OrderId id = OrderId.generate();
+        Order order = new Order(
+            id,
+            "CUST-77",
+            List.of(new OrderItem(null, "P9", "Broker", Money.of(80.00, "USD"), 2)),
+            "USD"
+        );
+        order.markAsPaid("STRIPE");
+
+        when(searchOrdersQuery.searchOrders(new SearchOrdersCriteria("CUST-77", OrderStatus.PAID, 0, 10)))
+            .thenReturn(new OrderPage(List.of(order), 0, 10, 1L, 1));
+
+        mockMvc.perform(get("/api/v1/orders")
+                .param("customerId", "CUST-77")
+                .param("status", "PAID")
+                .param("page", "0")
+                .param("size", "10"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.items[0].id").value(id.value()))
+            .andExpect(jsonPath("$.items[0].status").value("PAID"));
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/orders returns RFC 7807 400 ProblemDetail on invalid status enum")
+    void shouldReturnBadRequestOnInvalidStatusParam() throws Exception {
+        mockMvc.perform(get("/api/v1/orders").param("status", "NOT_A_STATUS"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.title").value("Invalid Query Parameter"));
     }
 }

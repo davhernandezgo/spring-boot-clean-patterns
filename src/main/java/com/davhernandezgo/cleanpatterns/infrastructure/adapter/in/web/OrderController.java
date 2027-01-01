@@ -8,13 +8,17 @@ import com.davhernandezgo.cleanpatterns.application.port.in.CreateOrderUseCase.C
 import com.davhernandezgo.cleanpatterns.application.port.in.GetOrderQuery;
 import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.in.PayOrderUseCase.PayOrderCommand;
+import com.davhernandezgo.cleanpatterns.application.port.in.SearchOrdersQuery;
+import com.davhernandezgo.cleanpatterns.application.port.in.SearchOrdersQuery.SearchOrdersCriteria;
 import com.davhernandezgo.cleanpatterns.application.port.in.ShipOrderUseCase;
 import com.davhernandezgo.cleanpatterns.application.port.in.ShipOrderUseCase.ShipOrderCommand;
 import com.davhernandezgo.cleanpatterns.domain.model.Order;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderId;
+import com.davhernandezgo.cleanpatterns.domain.model.OrderStatus;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.CancelOrderRequest;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.CreateOrderRequest;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.OrderResponse;
+import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.PagedOrderResponse;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.PayOrderRequest;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.in.web.dto.ShipOrderRequest;
 import io.swagger.v3.oas.annotations.Operation;
@@ -34,17 +38,20 @@ public class OrderController {
 
     private final CreateOrderUseCase createOrderUseCase;
     private final GetOrderQuery getOrderQuery;
+    private final SearchOrdersQuery searchOrdersQuery;
     private final PayOrderUseCase payOrderUseCase;
     private final CancelOrderUseCase cancelOrderUseCase;
     private final ShipOrderUseCase shipOrderUseCase;
 
     public OrderController(CreateOrderUseCase createOrderUseCase,
                            GetOrderQuery getOrderQuery,
+                           SearchOrdersQuery searchOrdersQuery,
                            PayOrderUseCase payOrderUseCase,
                            CancelOrderUseCase cancelOrderUseCase,
                            ShipOrderUseCase shipOrderUseCase) {
         this.createOrderUseCase = createOrderUseCase;
         this.getOrderQuery = getOrderQuery;
+        this.searchOrdersQuery = searchOrdersQuery;
         this.payOrderUseCase = payOrderUseCase;
         this.cancelOrderUseCase = cancelOrderUseCase;
         this.shipOrderUseCase = shipOrderUseCase;
@@ -76,6 +83,17 @@ public class OrderController {
             .toUri();
 
         return ResponseEntity.created(location).build();
+    }
+
+    @GetMapping
+    @Operation(summary = "Search Orders", description = "Retrieves paginated orders filtered by optional customerId and status")
+    public ResponseEntity<PagedOrderResponse> searchOrders(
+            @RequestParam(value = "customerId", required = false) String customerId,
+            @RequestParam(value = "status", required = false) OrderStatus status,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size) {
+        var orderPage = searchOrdersQuery.searchOrders(new SearchOrdersCriteria(customerId, status, page, size));
+        return ResponseEntity.ok(PagedOrderResponse.fromDomain(orderPage));
     }
 
     @GetMapping("/{id}")

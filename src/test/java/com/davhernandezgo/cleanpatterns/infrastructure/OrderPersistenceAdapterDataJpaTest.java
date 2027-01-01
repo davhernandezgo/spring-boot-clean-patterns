@@ -1,5 +1,6 @@
 package com.davhernandezgo.cleanpatterns.infrastructure;
 
+import com.davhernandezgo.cleanpatterns.application.port.in.SearchOrdersQuery.OrderPage;
 import com.davhernandezgo.cleanpatterns.application.port.out.OutboxRepositoryPort.OutboxRecord;
 import com.davhernandezgo.cleanpatterns.application.port.out.OutboxRepositoryPort.OutboxStats;
 import com.davhernandezgo.cleanpatterns.domain.exception.DomainException;
@@ -7,6 +8,7 @@ import com.davhernandezgo.cleanpatterns.domain.model.Money;
 import com.davhernandezgo.cleanpatterns.domain.model.Order;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderId;
 import com.davhernandezgo.cleanpatterns.domain.model.OrderItem;
+import com.davhernandezgo.cleanpatterns.domain.model.OrderStatus;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.out.persistence.OrderPersistenceAdapter;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.out.persistence.entity.OutboxJpaEntity;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.out.persistence.repository.SpringDataOutboxRepository;
@@ -116,5 +118,45 @@ class OrderPersistenceAdapterDataJpaTest {
         assertEquals(1L, after.pendingCount());
         assertEquals(1L, after.processedCount());
         assertEquals(0L, after.deadLetterCount());
+    }
+
+    @Test
+    @DisplayName("Paginated search filters by customerId and status with hydrated order items")
+    void shouldFilterAndPaginateOrdersWithHydratedItems() {
+        Order paidOrder = new Order(
+            OrderId.generate(),
+            "CUST-SEARCH",
+            List.of(new OrderItem(UUID.randomUUID().toString(), "P-1", "Node", Money.of(30.00, "USD"), 2)),
+            "USD"
+        );
+        paidOrder.markAsPaid("STRIPE");
+        adapter.save(paidOrder);
+
+        Order pendingOrder = new Order(
+            OrderId.generate(),
+            "CUST-SEARCH",
+            List.of(new OrderItem(UUID.randomUUID().toString(), "P-2", "Disk", Money.of(15.00, "USD"), 1)),
+            "USD"
+        );
+        adapter.save(pendingOrder);
+
+        Order otherCustomer = new Order(
+            OrderId.generate(),
+            "CUST-OTHER",
+            List.of(new OrderItem(UUID.randomUUID().toString(), "P-3", "RAM", Money.of(40.00, "USD"), 1)),
+            "USD"
+        );
+        otherCustomer.markAsPaid("PAYPAL");
+        adapter.save(otherCustomer);
+
+        OrderPage filtered = adapter.findAll("CUST-SEARCH", OrderStatus.PAID, 0, 10);
+        assertEquals(1L, filtered.totalElements());
+        assertEquals(1, filtered.items().size());
+        assertEquals(paidOrder.getId(), filtered.items().get(0).getId());
+        assertEquals(1, filtered.items().get(0).getItems().size());
+
+        OrderPage empty = adapter.findAll("CUST-UNKNOWN", null, 0, 10);
+        assertEquals(0L, empty.totalElements());
+        assertTrue(empty.items().isEmpty());
     }
 }

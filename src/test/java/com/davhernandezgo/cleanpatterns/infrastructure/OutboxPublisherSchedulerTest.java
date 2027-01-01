@@ -5,6 +5,7 @@ import com.davhernandezgo.cleanpatterns.application.port.out.EventPublisherPort.
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.out.messaging.OutboxPublisherScheduler;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.out.persistence.entity.OutboxJpaEntity;
 import com.davhernandezgo.cleanpatterns.infrastructure.adapter.out.persistence.repository.SpringDataOutboxRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -97,5 +98,26 @@ class OutboxPublisherSchedulerTest {
         assertNull(entity.getNextAttemptAt());
         assertEquals(FIXED_NOW, entity.getProcessedAt());
         assertEquals("Malformed schema", entity.getLastError());
+    }
+
+    @Test
+    @DisplayName("Should increment Micrometer counters for published, retried, and dead-lettered events")
+    void shouldRecordOutboxMetrics() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        OutboxJpaEntity ok = new OutboxJpaEntity(
+            "evt-m1", "ORDER", "ord-m1", "OrderCreatedEvent", "{}", "PENDING", FIXED_NOW
+        );
+        OutboxJpaEntity fail = new OutboxJpaEntity(
+            "evt-m2", "ORDER", "ord-m2", "OrderPaidEvent", "{}", "PENDING", FIXED_NOW
+        );
+        when(outboxRepository.findReadyToPublish(eq(FIXED_NOW), any(PageRequest.class))).thenReturn(List.of(ok, fail));
+        doNothing().when(eventPublisher).publish(argThat(msg -> "evt-m1".equals(msg.eventId())));
+        doThrow(new RuntimeException("Transient")).when(eventPublisher).publish(argThat(msg -> "evt-m2".equals(msg.eventId())));
+
+        OutboxPublisherScheduler scheduler = new OutboxPublisherScheduler(outboxRepository, eventPublisher, 1, 1000L, FIXED_CLOCK, registry);
+        scheduler.publishPendingEvents();
+
+        assertEquals(1.0, registry.counter("cleanpatterns.outbox.published").count());
+        assertEquals(1.0, registry.counter("cleanpatterns.outbox.dead_letter").count());
     }
 }

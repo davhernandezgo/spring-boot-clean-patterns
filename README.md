@@ -127,7 +127,8 @@ sequenceDiagram
 | **Hexagonal (Ports & Adapters)** | `domain`, `application`, `infrastructure` | Strict separation of concerns. Domain contains zero framework dependencies. |
 | **Transactional Outbox & DLQ Replay** | `application.service`, `infrastructure.adapter` | Solves dual-write problems by persisting domain events in the same DB transaction, dispatching via `EventPublisherPort` with exponential backoff retries, Dead-Letter Queue (`DEAD_LETTER`) isolation, and operational DLQ inspection/replay endpoints (`/api/v1/outbox/dlq`, `/api/v1/outbox/stats`). |
 | **Optimistic Locking (`@Version`)** | `Order`, `OrderJpaEntity`, `GlobalExceptionHandler` | Prevents lost updates under concurrent state transitions (`pay` vs `cancel`) via Flyway-backed `@Version` and RFC 7807 `409 Conflict` ProblemDetail responses. |
-| **CQRS Separation** | `application.port.in` | Explicit separation between write use cases (`CreateOrderUseCase`, `PayOrderUseCase`, `CancelOrderUseCase`, `ShipOrderUseCase`) and read-only queries (`GetOrderQuery`). |
+| **CQRS Separation** | `application.port.in` | Explicit separation between write use cases (`CreateOrderUseCase`, `PayOrderUseCase`, `CancelOrderUseCase`, `ShipOrderUseCase`) and read-only queries (`GetOrderQuery`, `SearchOrdersQuery` via `GET /api/v1/orders`). |
+| **Observability (Micrometer)** | `OrderMetricsPort`, `OutboxPublisherScheduler` | Domain-clean `OrderMetricsPort` backed by `MicrometerOrderMetricsAdapter` + Outbox counters (`cleanpatterns.orders.*`, `cleanpatterns.outbox.*`) exposed via `/actuator/prometheus`. |
 | **Domain-Driven Design (DDD)** | `domain.model.Order` | Aggregate Root guarding business invariants, calculating totals, enforcing state machines, and generating domain events. |
 | **Strategy & Factory** | `infrastructure.adapter.out.payment` | Dynamic multi-provider payment engine (`STRIPE`, `PAYPAL`) with `PaymentStrategy` interface and case-insensitive runtime routing. |
 | **Value Objects** | `domain.model.OrderId`, `Money` | Immutable Java 21 Records with self-contained validation and zero primitive obsession. |
@@ -155,8 +156,10 @@ com.davhernandezgo.cleanpatterns/
 │   ├── port/
 │   │   ├── in/                              <-- Inbound Ports (Driving)
 │   │   │   ├── CreateOrderUseCase.java
-│   │   │   └── GetOrderQuery.java
+│   │   │   ├── GetOrderQuery.java
+│   │   │   └── SearchOrdersQuery.java
 │   │   └── out/                             <-- Outbound Ports (Driven)
+│   │       ├── OrderMetricsPort.java
 │   │       ├── OrderRepositoryPort.java
 │   │       ├── OutboxRepositoryPort.java
 │   │       └── PaymentGatewayPort.java
